@@ -51,31 +51,29 @@ export function gaugeTone(v: number | null): Tone {
 /**
  * systemd states, mapped to the form's three marks.
  *
- * Anything that is not `running` is the same "not passing" — an unreachable or
- * failed unit is one finding to a reader scanning a column, and splitting it
- * into several colours would make the column harder to read, not easier.
+ * A failed unit is `fail`; a running unit or completed oneshot is `pass`; an
+ * intentionally stopped daemon (`inactive` with `result === "success"`) is
+ * neutral (`none`) so it reads neither as running nor as a fault.
  */
 export function serviceTone(unit: Pick<ServiceState, "state" | "kind" | "result">): Tone {
-  // A oneshot that completed is not a fault even though it rests inactive, so
-  // the tone follows `isDegraded` rather than the state string alone.
-  return isDegraded(unit) ? "fail" : "pass";
+  if (isDegraded(unit)) return "fail";
+  if (unit.kind !== "oneshot" && unit.state === "inactive") return "none";
+  return "pass";
 }
 
 /**
  * Whether a unit is a fault, per the state systemd reports.
  *
- * The bug this exists to prevent: reading `state !== "running"` counted every
- * `Type=oneshot` unit as degraded. A oneshot returns to `inactive` by design —
- * certbot-renew, pr-agent-worker and pr-agent-sync-hooks are all oneshot, all
- * timer-driven, all succeeding, and all showed as failures on every poll.
- *
- * A oneshot passes when its last run succeeded and fails when it did not. A
- * daemon fails whenever it is not running, because for a daemon `inactive` is
- * not a resting state, it is an outage.
+ * A oneshot returns to `inactive` by design, so it passes when its last run
+ * succeeded and fails when it did not. A daemon that was cleanly stopped also
+ * rests in `inactive` with `Result=success`, which is distinct from `failed`
+ * or a non-success result — only failures and stuck transitional states are
+ * degraded.
  */
 export function isDegraded(unit: Pick<ServiceState, "state" | "kind" | "result">): boolean {
-  if (unit.result !== "success") return true;
-  return unit.kind === "oneshot" ? false : unit.state !== "running";
+  if (unit.result !== "success" || unit.state === "failed") return true;
+  if (unit.kind === "oneshot" || unit.state === "inactive") return false;
+  return unit.state !== "running";
 }
 
 /**
@@ -113,13 +111,14 @@ export interface StatusWords {
  *   - in a fault, the state is the fact (`failed`, `dead`). Never soften it.
  *   - a timer exists, so a job is waiting for its appointment: `scheduled`.
  *   - a finished job nothing will run again: `completed`.
- *   - otherwise, whatever systemd says — for a daemon, `inactive` is an
- *     outage and must keep reading like one.
+ *   - a cleanly stopped daemon: keep `inactive` so it never claims to be running.
+ *   - otherwise, `running`.
  */
 export function serviceLabel(unit: ServiceState, words: StatusWords): string {
   if (isDegraded(unit)) return unit.state || words.state;
   if (unit.schedule) return words.scheduled;
-  return unit.kind === "oneshot" ? words.completed : words.running;
+  if (unit.kind === "oneshot") return words.completed;
+  return unit.state === "inactive" ? unit.state : words.running;
 }
 
 /**

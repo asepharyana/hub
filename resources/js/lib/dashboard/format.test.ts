@@ -74,6 +74,12 @@ describe("serviceTone", () => {
     assert.equal(serviceTone(unit("inactive", "oneshot")), "pass");
     assert.equal(serviceTone(unit("inactive", "oneshot", "exit-code")), "fail");
   });
+
+  it("renders a cleanly stopped daemon as neutral, not passing or failed", () => {
+    assert.equal(serviceTone(unit("inactive", "running", "success")), "none");
+    assert.equal(serviceTone(unit("inactive", "running", "exit-code")), "fail");
+    assert.equal(serviceTone(unit("failed", "running", "success")), "fail");
+  });
 });
 
 describe("isDegraded", () => {
@@ -110,9 +116,14 @@ describe("isDegraded", () => {
     );
   });
 
-  it("still degrades a daemon that is not running", () => {
-    // For a daemon, inactive is not a resting state — it is an outage.
-    assert.equal(isDegraded(unit("hub", "inactive", "running")), true);
+  it("does not degrade a cleanly stopped daemon", () => {
+    // Intentionally stopped (e.g. mc-sky) rests in inactive with Result=success.
+    assert.equal(isDegraded(unit("mc-sky", "inactive", "running", "success")), false);
+  });
+
+  it("still degrades a failed daemon or one with a non-success result", () => {
+    assert.equal(isDegraded(unit("hub", "inactive", "running", "exit-code")), true);
+    assert.equal(isDegraded(unit("hub", "failed", "running", "success")), true);
     assert.equal(isDegraded(unit("scraper", "failed", "running")), true);
   });
 
