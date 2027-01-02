@@ -35,6 +35,13 @@ jobs:
         with:
           cache-on-failure: true
 
+      # HTTP tests assert /healthz readiness against public/build/manifest.json.
+      - name: Install frontend dependencies and build assets
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+
       - name: Rust format
         run: cargo fmt --check
 
